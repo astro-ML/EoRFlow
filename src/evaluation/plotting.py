@@ -70,13 +70,22 @@ def load_samples(samples_path: str):
     return preds, labels, conds, info
 
 
+def _finish(fig, outpath):
+    """Save and close `fig` if `outpath` is given, otherwise return it (e.g. for notebooks)."""
+    if outpath is None:
+        return fig
+    fig.savefig(outpath, bbox_inches='tight')
+    plt.close(fig)
+    return None
+
+
 def ensure_plots_dir(samples_path: str) -> str:
     out_dir = os.path.join(os.path.dirname(samples_path), 'plots')
     os.makedirs(out_dir, exist_ok=True)
     return out_dir
 
 
-def plot_scatter_grid(preds: np.ndarray, labels: np.ndarray, outpath: str, dim_labels: Sequence[str] | None = None, learn_target: str | None = None):
+def plot_scatter_grid(preds: np.ndarray, labels: np.ndarray, outpath: str | None = None, dim_labels: Sequence[str] | None = None, learn_target: str | None = None):
     # preds: (S, N, D) ; labels: (N, D)
     pred_mean = np.mean(preds, axis=0)
     pred_std = np.std(preds, axis=0)
@@ -128,15 +137,16 @@ def plot_scatter_grid(preds: np.ndarray, labels: np.ndarray, outpath: str, dim_l
         axs[r][c].axis('off')
 
     plt.tight_layout()
-    fig.savefig(outpath, bbox_inches='tight')
-    plt.close(fig)
+    return _finish(fig, outpath)
 
 
-def plot_tarp_coverage(preds: np.ndarray, labels: np.ndarray, outpath: str):
+def plot_tarp_coverage(preds: np.ndarray, labels: np.ndarray, outpath: str | None = None):
     if get_tarp_coverage is None:
         raise RuntimeError('tarp.get_tarp_coverage not available in environment')
 
-    ecp_bootstrap, alpha_bootstrap = get_tarp_coverage(preds, labels, references="random", metric="euclidean", norm=True, bootstrap=True)
+    # tarp's bootstrap overwrites rows of its inputs in place, so pass copies
+    ecp_bootstrap, alpha_bootstrap = get_tarp_coverage(np.array(preds, copy=True), np.array(labels, copy=True),
+                                                       references="random", metric="euclidean", norm=True, bootstrap=True)
     k_sigma = [1, 2, 3]
     fig, ax = plt.subplots(1, 1, figsize=(4, 4))
     ax.plot([0, 1], [0, 1], ls='--', color='k', label="Ideal case")
@@ -146,11 +156,10 @@ def plot_tarp_coverage(preds: np.ndarray, labels: np.ndarray, outpath: str):
     ax.legend()
     ax.set_ylabel("Expected Coverage")
     ax.set_xlabel("Credibility Level")
-    fig.savefig(outpath, bbox_inches='tight')
-    plt.close(fig)
+    return _finish(fig, outpath)
 
 
-def plot_corner_and_hist(preds: np.ndarray, labels: np.ndarray, outpath: str, n_panels: int = 5, redshift_idxs: Sequence[int] | None = None, example_sims: Sequence[int] | None = None, dim_labels: Sequence[str] | None = None, prior_widths: Sequence[float] | None = None, posterior_volume: dict | None = None):
+def plot_corner_and_hist(preds: np.ndarray, labels: np.ndarray, outpath: str | None = None, n_panels: int = 5, redshift_idxs: Sequence[int] | None = None, example_sims: Sequence[int] | None = None, dim_labels: Sequence[str] | None = None, prior_widths: Sequence[float] | None = None, posterior_volume: dict | None = None):
     # preds: (S, N, D)
     n_red = preds.shape[2] if preds.ndim == 3 else preds.shape[1]
     if redshift_idxs is None:
@@ -190,6 +199,7 @@ def plot_corner_and_hist(preds: np.ndarray, labels: np.ndarray, outpath: str, n_
         
 
     clr = 'purple'
+    figs = []
     for sim in example_sims:
         samples = preds_sel[:, sim, :]
         truth = labels_sel[sim, :]
@@ -254,23 +264,25 @@ def plot_corner_and_hist(preds: np.ndarray, labels: np.ndarray, outpath: str, n_
             bbox=dict(boxstyle='round,pad=0.35', facecolor='white', alpha=0.9, edgecolor='0.5'),
         )
 
-        fig.savefig(outpath.replace('.pdf', f'_sim{sim}.pdf'), bbox_inches='tight')
-        plt.close(fig)
+        figs.append(_finish(fig, outpath.replace('.pdf', f'_sim{sim}.pdf') if outpath else None))
+    return figs if outpath is None else None
 
 
-def plot_eor_history(preds: np.ndarray, labels: np.ndarray, outpath: str, example_sims: Sequence[int] | None = None):
+def plot_eor_history(preds: np.ndarray, labels: np.ndarray, outpath: str | None = None, example_sims: Sequence[int] | None = None, zs: Sequence[float] | None = None):
     if example_sims is None:
         example_sims = [0]
 
     n_dim = preds.shape[2] if preds.ndim == 3 else preds.shape[1]
-    zs = np.linspace(5., 12., n_dim)
+    if zs is None:
+        zs = np.linspace(5., 12., n_dim)
 
+    figs = []
     for sim in example_sims:
         mean_pred = np.mean(preds[:, sim, :], axis=0)
         std_pred = np.std(preds[:, sim, :], axis=0)
         truth = labels[sim, :]
 
-        plt.figure(figsize=(9, 4))
+        fig = plt.figure(figsize=(9, 4))
         plt.plot(zs, mean_pred, color='purple', lw=2, label='Predicted mean')
         plt.fill_between(zs, mean_pred - std_pred, mean_pred + std_pred, color='purple', alpha=0.25, label='68% CI')
         plt.plot(zs, truth, color='k', lw=1.5, ls='--', label='Truth')
@@ -280,8 +292,8 @@ def plot_eor_history(preds: np.ndarray, labels: np.ndarray, outpath: str, exampl
         plt.yticks(fontsize=20)
         plt.ylim(-0.05, 1.05)
         plt.legend(loc='lower right')
-        plt.savefig(outpath.replace('.pdf', f'_sim{sim}.pdf'), bbox_inches='tight')
-        plt.close()
+        figs.append(_finish(fig, outpath.replace('.pdf', f'_sim{sim}.pdf') if outpath else None))
+    return figs if outpath is None else None
 
 
 def _default_param_names_mathtex(data_name: str | None, n_dim: int):

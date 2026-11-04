@@ -14,8 +14,9 @@ import time
 import shutil
 
 # Add custom paths
-sys.path.append('/pfs/10/work/hd_pt254-skatr/EoRFlow-dev/src/models')
-sys.path.append('/pfs/10/work/hd_pt254-skatr/EoRFlow-dev/src/data_tools')  # For Loreli loader
+_SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(_SRC, 'models'))
+sys.path.insert(0, os.path.join(_SRC, 'data_tools'))
 
 from flow import ConditionalInvertibleBlock
 from cfm import ConditionalCFM

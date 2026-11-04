@@ -33,8 +33,9 @@ import numpy as np
 import torch
 
 # project imports (relative layout used elsewhere in project)
-sys.path.append('/pfs/10/work/hd_pt254-eorflow/EoRFlow-dev/src/models')
-sys.path.append('/pfs/10/work/hd_pt254-eorflow/EoRFlow-dev/src/data_tools')
+_SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(_SRC, 'models'))
+sys.path.insert(0, os.path.join(_SRC, 'data_tools'))
 from flow import ConditionalInvertibleBlock
 from cfm import ConditionalCFM
 from data_loader import EoRH5Dataset, SkatrGridDataset

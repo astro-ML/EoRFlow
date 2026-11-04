@@ -6,6 +6,133 @@ import glob
 import h5py
 import re
 
+
+##################################################################
+# Shared preprocessing (used by EoRH5Dataset and TutorialPSDataset)
+
+LOGIT_EPS = 1e-5
+
+
+def logit_transform(x, eps=LOGIT_EPS):
+    """Map values in [0, 1] (e.g. xHI) to the real line: logit(eps + (1 - 2 eps) x)."""
+    x = eps + (1 - 2 * eps) * np.asarray(x)
+    return np.log(x / (1 - x))
+
+
+def inverse_logit_transform(y, eps=LOGIT_EPS):
+    """Inverse of `logit_transform`; works on numpy arrays and torch tensors."""
+    if isinstance(y, torch.Tensor):
+        s = torch.sigmoid(y)
+    else:
+        s = 1.0 / (1.0 + np.exp(-np.asarray(y)))
+    return (s - eps) / (1 - 2 * eps)
+
+
+def ps_to_condition(ps, zs, mode='ps2d'):
+    """Turn power spectra into the flat conditioning vector EoRFlow trains on.
+
+    Each sample is min-max normalised over all its redshifts and k-bins,
+    every redshift slice is flattened, its normalised redshift
+    (z - z_min) / (z_max - z_min) is appended, and the slices are concatenated.
+
+    Args:
+        ps: (n_z, n_k) for 'ps1d' or (n_z, n_kperp, n_kpar) for 'ps2d', optionally
+            with a leading batch axis.
+        zs: (n_z,) redshifts of the slices in `ps`.
+        mode: 'ps1d' or 'ps2d'.
+
+    Returns:
+        float32 array of shape (n_z * (n_k_total + 1),), or (N, ...) if batched.
+    """
+    k_ndim = {'ps1d': 1, 'ps2d': 2}[mode]
+    ps = np.asarray(ps, dtype=np.float32)
+    zs = np.asarray(zs)
+    single = ps.ndim == k_ndim + 1
+    if single:
+        ps = ps[None]
+    n, n_z = ps.shape[0], ps.shape[1]
+    if n_z != len(zs):
+        raise ValueError(f'ps has {n_z} redshift slices but {len(zs)} redshifts were given')
+    flat = ps.reshape(n, n_z, -1)
+    pmin = flat.min(axis=(1, 2), keepdims=True)
+    pmax = flat.max(axis=(1, 2), keepdims=True)
+    flat = (flat - pmin) / (pmax - pmin + 1e-6)
+    znorm = (zs - zs.min()) / (zs.max() - zs.min() + 1e-6)
+    znorm = np.broadcast_to(znorm[None, :, None], (n, n_z, 1))
+    cond = np.concatenate([flat, znorm], axis=2).reshape(n, -1).astype(np.float32)
+    return cond[0] if single else cond
+
+
+##################################################################
+# In-memory dataset for the single-file tutorial data
+
+class TutorialPSDataset(Dataset):
+    """Power spectra from the tutorial HDF5 file (tutorial/data/eorflow_ps_tutorial.h5).
+
+    The whole file is small, so it is loaded into memory and preprocessed once.
+    Conditions are built exactly as in `EoRH5Dataset` (see `ps_to_condition`).
+
+    Targets:
+        'xhi'    : neutral fraction at the selected redshifts, logit-transformed.
+        'params' : simulation parameters, rescaled to [0, 1] with the uniform prior
+                   bounds stored in the file and then logit-transformed, so the
+                   density estimator works on the real line and samples always
+                   map back inside the prior.
+
+    Use `to_physical` to map model outputs (or targets) back to xHI / parameters.
+    """
+
+    def __init__(self, path, split=None, mode='ps2d', target='xhi',
+                 min_redshift_index=0, max_redshift_index=15):
+        assert mode in ('ps1d', 'ps2d'), "mode must be 'ps1d' or 'ps2d'"
+        assert target in ('xhi', 'params'), "target must be 'xhi' or 'params'"
+        self.mode, self.target = mode, target
+        zsl = slice(min_redshift_index, max_redshift_index)
+        with h5py.File(path, 'r') as f:
+            rows = f['split'][split][()] if split is not None else np.arange(f['sim_id'].shape[0])
+            self.indices = rows
+            self.zs = f['ps_redshifts'][zsl]
+            ps = f[mode][()][rows][:, zsl]
+            self.sim_id = f['sim_id'][()][rows]
+            self.xhi = f['xHI'][()][rows][:, zsl]
+            self.params = f['params'][()][rows]
+            self.param_names = list(f['param_names'].asstr()[()])
+            self.param_labels = list(f['param_labels'].asstr()[()])
+            self.prior_low = f['prior_low'][()]
+            self.prior_high = f['prior_high'][()]
+
+        if target == 'xhi':
+            self.labels = self.xhi
+            self.target_labels = [rf'$x_\mathrm{{HI}}(z={z:.1f})$' for z in self.zs]
+        else:
+            self.labels = self.params
+            self.target_labels = self.param_labels
+        self.cond = torch.from_numpy(ps_to_condition(ps, self.zs, mode))
+        self.y = torch.from_numpy(self._to_model_space(self.labels).astype(np.float32))
+        self.cond_dim = self.cond.shape[1]
+        self.target_dim = self.y.shape[1]
+
+    def _to_model_space(self, x):
+        if self.target == 'params':
+            x = (x - self.prior_low) / (self.prior_high - self.prior_low)
+        return logit_transform(x)
+
+    def to_physical(self, y):
+        """Map model-space values (any shape ending in target_dim) to xHI or parameters."""
+        is_tensor = isinstance(y, torch.Tensor)
+        x = inverse_logit_transform(y.detach().cpu().numpy() if is_tensor else np.asarray(y))
+        if self.target == 'params':
+            x = self.prior_low + x * (self.prior_high - self.prior_low)
+        return x
+
+    def __len__(self):
+        return len(self.y)
+
+    def __getitem__(self, idx):
+        return self.cond[idx], self.y[idx]
+
+
+##################################################################
 # Default Dataset for EoRFlow, reading directly from .h5 files
 class EoRH5Dataset(Dataset):
     def __init__(
@@ -83,32 +210,17 @@ class EoRH5Dataset(Dataset):
                     else:
                         ps2d += np.random.normal(0,0.05, ps2d.shape)
 
-                if self.mode=='ps1d':
-                    ps = ps1d
-                    ps = ps = (ps - np.min(ps)) / (np.max(ps) - np.min(ps) + 1e-6)
-                else:
-                    ps = ps2d
-                    ps = ps = (ps - np.min(ps)) / (np.max(ps) - np.min(ps) + 1e-6)
-         
-                # flatten per-redshift+append normalized z
-                cond = []
-                for i, zval in enumerate(zs):
-                    slice_i = ps[i].flatten()
-                    znorm = (zval - zs.min())/(zs.max()-zs.min()+1e-6)
-                    cond.append( np.concatenate([slice_i, [znorm]]) )
-                cond = np.stack(cond, axis=0)  # shape (n_slices, feat_dim)
-                cond = cond.reshape(-1)        # flatten all together
+                # per-sample min-max normalisation, flatten per redshift, append normalised z
+                ps = ps1d if self.mode == 'ps1d' else ps2d
+                cond = ps_to_condition(ps, zs, self.mode)
 
                 # labels: xHI_labels
                 lbl = f['xHI_labels'][...].astype('f4')
                 # Apply redshift slicing to labels
                 lbl = lbl[self.min_z:self.max_z]
 
-                # logit?
                 if self.logit:
-                    eps=1e-5
-                    x=eps+(1-2*eps)*lbl
-                    lbl = np.log(x/(1-x))
+                    lbl = logit_transform(lbl)
 
                 return (
                     torch.tensor(cond, dtype=torch.float32),
