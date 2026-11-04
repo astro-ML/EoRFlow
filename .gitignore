@@ -38,6 +38,7 @@ scripts/*
 !scripts/run_train.sh
 !scripts/run_eval.sh
 !scripts/submit_eval_run.sh
+!scripts/make_tutorial_dataset.py
 
 # --- data splits: the canonical split only -----------------------------------
 # Kept because the published comparison cannot be reproduced without it;

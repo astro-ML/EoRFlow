@@ -1,0 +1,18 @@
+# Core: training and inference
+numpy
+torch>=2.0
+FrEIA>=0.2
+torchdiffeq
+h5py
+pyyaml
+matplotlib
+
+# Evaluation and plotting
+corner
+tarp
+
+# Optional
+# scienceplots        # plot style picked up by src/evaluation/plotting.py if installed
+# scipy               # KDE prior in src/evaluation/mutual_info.py
+# py21cmfast_tools    # computing power spectra from lightcones (src/data_tools/compute_ps.py)
+# 21cmFAST            # noise injection (src/data_tools/add_noise.py)

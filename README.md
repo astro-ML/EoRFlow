@@ -24,6 +24,20 @@ parameters or the neutral-fraction history from a lightcone.
     src/data_tools/    dataset loaders, power spectra, noise injection
     config/            configuration templates
     scripts/           split generation, config generation, cluster submission
+    tutorial/          example notebook and its dataset
+
+## Tutorial
+
+[`tutorial/eorflow_tutorial.ipynb`](tutorial/eorflow_tutorial.ipynb) walks through the full
+workflow on a small bundled dataset of 3000 21cmFAST power spectra
+([`tutorial/data/`](tutorial/data/README.md)): building summaries, training a normalizing
+flow, sampling posteriors of the reionization history, and checking their calibration.
+Optional sections cover conditional flow matching and astrophysical-parameter inference.
+It runs on a CPU in about 10 minutes, or on
+[Colab](https://colab.research.google.com/github/astro-ML/EoRFlow/blob/main/tutorial/eorflow_tutorial.ipynb).
+
+    pip install -r requirements.txt
+    cd tutorial && jupyter lab eorflow_tutorial.ipynb
 
 ## Getting started
 
