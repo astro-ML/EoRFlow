@@ -49,3 +49,6 @@ data_splits/*
 # --- separate project --------------------------------------------------------
 src/data_tools/challenge_skatr_loader.py
 src/training/train_challenge.py
+
+# downloaded by tutorial/eorflow_skatr_tutorial.ipynb
+tutorial/data/skatr/

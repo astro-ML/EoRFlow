@@ -24,7 +24,7 @@ def inverse_logit_transform(y, eps=LOGIT_EPS):
     if isinstance(y, torch.Tensor):
         s = torch.sigmoid(y)
     else:
-        s = 1.0 / (1.0 + np.exp(-np.asarray(y)))
+        s = 0.5 * (1.0 + np.tanh(0.5 * np.asarray(y)))     # sigmoid without overflow
     return (s - eps) / (1 - 2 * eps)
 
 
@@ -124,6 +124,71 @@ class TutorialPSDataset(Dataset):
         if self.target == 'params':
             x = self.prior_low + x * (self.prior_high - self.prior_low)
         return x
+
+    def __len__(self):
+        return len(self.y)
+
+    def __getitem__(self, idx):
+        return self.cond[idx], self.y[idx]
+
+
+class SkatrSummaryDataset(Dataset):
+    """Frozen SKATR summaries from one tutorial-bundle file (`*_skatr*.npz`).
+
+    Each row is a 360-D summary of one lightcone, produced by a frozen, label-free
+    (JEPA-pretrained) vision transformer. The target is the neutral fraction at the
+    10 redshifts `g_node` shared by all bundle files, logit-transformed.
+
+    Rows:
+        split : a stored split, 'train' / 'val' / 'test' (Loreli files) or
+                'pretrain' / 'unseen' (21cmFAST: rows inside / held out of the
+                encoder's pretraining).
+        rows  : explicit row indices instead (applied after `split`).
+        Rows with an unknown xHI (NaN; Loreli simulations that stopped before
+        reionization ended) are dropped unless `drop_unreliable=False`.
+
+    Normalisation:
+        Summaries are standardised per feature. By default with this dataset's own
+        mean and std; pass `norm=other.norm` to use another dataset's statistics
+        (e.g. the training set's, which is what a deployed model would do).
+    """
+
+    SPLIT_KEYS = {'train': 'split_train', 'val': 'split_val', 'test': 'split_test',
+                  'pretrain': 'pretrain_train_idx', 'unseen': 'pretrain_unseen_idx'}
+
+    def __init__(self, path, split=None, rows=None, norm=None, drop_unreliable=True):
+        with np.load(path) as d:
+            idx = np.arange(d['summaries'].shape[0])
+            if split is not None:
+                idx = d[self.SPLIT_KEYS[split]]
+            if rows is not None:
+                idx = idx[np.asarray(rows)]
+            xhi = d['xhi_node'][idx]
+            if drop_unreliable:
+                keep = np.isfinite(xhi).all(axis=1)
+                idx, xhi = idx[keep], xhi[keep]
+            self.indices = idx
+            self.summaries = d['summaries'][idx].astype(np.float32)
+            self.params = d['params'][idx]
+            self.param_names = list(d['param_names'])
+            self.ids = d['ids'][idx]
+            self.zs = d['g_node'][()]
+
+        self.target = 'xhi'
+        self.labels = xhi.astype(np.float64)
+        self.target_labels = [rf'$x_\mathrm{{HI}}(z={z:.1f})$' for z in self.zs]
+        if norm is None:
+            norm = (self.summaries.mean(0), self.summaries.std(0) + 1e-6)
+        self.norm = norm
+        self.cond = torch.from_numpy((self.summaries - norm[0]) / norm[1])
+        self.y = torch.from_numpy(logit_transform(self.labels).astype(np.float32))
+        self.cond_dim = self.cond.shape[1]
+        self.target_dim = self.y.shape[1]
+
+    def to_physical(self, y):
+        """Map model-space values (any shape ending in target_dim) to xHI."""
+        is_tensor = isinstance(y, torch.Tensor)
+        return inverse_logit_transform(y.detach().cpu().numpy() if is_tensor else np.asarray(y))
 
     def __len__(self):
         return len(self.y)

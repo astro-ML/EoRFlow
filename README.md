@@ -39,6 +39,13 @@ It runs on a CPU in about 10 minutes, or on
     pip install -r requirements.txt
     cd tutorial && jupyter lab eorflow_tutorial.ipynb
 
+A second notebook, [`tutorial/eorflow_skatr_tutorial.ipynb`](tutorial/eorflow_skatr_tutorial.ipynb),
+conditions on frozen, self-supervised transformer summaries
+([SKATR](https://arxiv.org/abs/2410.18899)) instead of power spectra. It infers the
+reionization history on 21cmFAST, the encoder's pretraining simulator, and on Loreli, a
+simulator the encoder never saw (transfer learning). Its data are described in
+[`tutorial/data/README_skatr.md`](tutorial/data/README_skatr.md).
+
 ## Getting started
 
 Training and evaluation are two separate passes. Training writes a checkpoint;
