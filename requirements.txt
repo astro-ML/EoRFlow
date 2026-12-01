@@ -10,6 +10,12 @@ matplotlib
 # Evaluation and plotting
 corner
 tarp
+tqdm                  # progress bars
+deprecation           # tqdm and deprecation are imported by tarp but not declared by it
+
+# Running the tutorial notebooks
+jupyterlab
+ipywidgets            # notebook progress bars
 
 # Optional
 # scienceplots        # plot style picked up by src/evaluation/plotting.py if installed
