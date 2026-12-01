@@ -107,5 +107,7 @@ EoRFlow was introduced in, and has been used for, the following work:
 - **SKA Science Data Challenge 3b**  
   EoRFlow contribution to the SDC3b inference challenge.  
   Code: [`SKA-challenge`](../../tree/SKA-challenge) ·
-  [results](https://sdc3.skao.int/challenges/inference/results)
+  [results](https://sdc3.skao.int/challenges/inference/results) · [arXiv](https://arxiv.org/abs/2611.25823)
+
+  
 
